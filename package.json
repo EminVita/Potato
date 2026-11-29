@@ -1,0 +1,62 @@
+{
+  "name": "agent-harness",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "login": "pi",
+    "demo": "node demo.ts",
+    "test": "vitest run",
+    "check": "tsc --noEmit --strict --module nodenext --target esnext --allowImportingTsExtensions --skipLibCheck agent.ts add.ts demo.ts agent.test.ts",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:legacy": "node --test agent.test.ts",
+    "postinstall": "electron-builder install-app-deps",
+    "pack:win": "npm run build && electron-builder --win nsis",
+    "smoke:sqlite": "electron . --sqlite-smoke",
+    "export:jsonl": "electron . --export-jsonl"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@mariozechner/pi-agent-core": "0.57.1",
+    "@mariozechner/pi-ai": "0.57.1",
+    "ajv": "8.17.1",
+    "better-sqlite3": "13.2.0",
+    "marked": "18.0.11",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "undici": "^8.14.0",
+    "zustand": "5.0.8"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.1.16",
+    "@types/react-dom": "19.1.9",
+    "electron": "38.2.2",
+    "electron-builder": "26.0.12",
+    "electron-vite": "4.0.1",
+    "typescript": "5.9.3",
+    "vite": "7.1.7",
+    "vitest": "3.2.4"
+  },
+  "version": "0.1.0",
+  "description": "Windows desktop agent harness",
+  "main": "out/main/index.js",
+  "build": {
+    "appId": "local.harness.desktop",
+    "productName": "Agent Harness",
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "asar": false
+  }
+}
