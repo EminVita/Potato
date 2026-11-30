@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { channels } from '../shared/protocol'
-import type { ReadonlySessionSnapshot, SendMode, SubagentSnapshot } from '../shared/protocol'
+import type { CommandApproval, ReadonlySessionSnapshot, SendMode, SubagentSnapshot } from '../shared/protocol'
+import type { WebContents } from 'electron'
 import { AgentLoop } from './core/agent-loop/agent-loop'
 import { createPiDriver, modelBudget } from './core/agent-loop/pi-driver'
 import { PiAuth } from './core/auth/pi-auth'
@@ -14,6 +15,7 @@ import { listWorkspaceFiles, resolveFileMentions } from './core/workspace/compos
 import { SessionRuntime } from './core/context-manager/session-runtime'
 import { SharedWorkspaceWriteLock } from './core/tool-registry/workspace-write-lock'
 import { createWorkspaceRegistry } from './core/tool-registry/workspace-files'
+import type { IToolRegistry } from './core/tool-registry/tool-registry'
 import { WorkspaceService } from './core/workspace/workspace-service'
 import { SubagentManager, isTerminal } from './core/subagent-manager/subagent-manager'
 import { createCoordinatorRegistry } from './core/subagent-manager/coordinator-tools'
@@ -54,7 +56,45 @@ async function start() {
   const auth = new PiAuth()
   const workspace = new WorkspaceService(app.getPath('userData'))
   const lock = new SharedWorkspaceWriteLock()
-  const workerTools = createWorkspaceRegistry(lock)
+  const approvals = new Map<string, {
+    request: CommandApproval
+    owner: WebContents
+    settle(allowed: boolean): void
+  }>()
+  const approvalsFor = (owner: WebContents) =>
+    [...approvals.values()].filter(entry => entry.owner === owner).map(entry => entry.request)
+  const publishApprovals = (owner: WebContents) => {
+    if (!owner.isDestroyed() && !owner.isCrashed()) owner.send(channels.approvalsChanged, approvalsFor(owner))
+  }
+  ipcMain.handle(channels.approvalsList, event => approvalsFor(event.sender))
+  ipcMain.handle(channels.approvalRespond, (event, id: string, allowed: boolean) => {
+    if (typeof id !== 'string' || typeof allowed !== 'boolean') throw new Error('无效的审批决定。')
+    const entry = approvals.get(id)
+    if (entry?.owner === event.sender) entry.settle(allowed)
+  })
+  const workerTools = createWorkspaceRegistry(lock, async (command, signal) => {
+    const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    if (!window || window.isDestroyed() || signal.aborted) return false
+    const owner = window.webContents
+    if (owner.isDestroyed() || owner.isCrashed()) return false
+    const request = { id: randomUUID(), ...command }
+    return new Promise<boolean>(resolve => {
+      const decline = () => settle(false)
+      const settle = (allowed: boolean) => {
+        if (!approvals.delete(request.id)) return
+        signal.removeEventListener('abort', decline)
+        owner.removeListener('destroyed', decline)
+        owner.removeListener('render-process-gone', decline)
+        resolve(allowed && !signal.aborted)
+        publishApprovals(owner)
+      }
+      approvals.set(request.id, { request, owner, settle })
+      signal.addEventListener('abort', decline, { once: true })
+      owner.once('destroyed', decline)
+      owner.once('render-process-gone', decline)
+      publishApprovals(owner)
+    })
+  })
   const changedTasks = new Map<string, SubagentSnapshot>()
   let stateTimer: ReturnType<typeof setTimeout> | undefined
   const manager = new SubagentManager(() => workspace.get().path, lock, async request => {
@@ -101,7 +141,13 @@ async function start() {
     assertWorkspaceIdle()
     return workspace.resetSandbox()
   })
-  const registry = createCoordinatorRegistry(manager)
+  const coordinatorTools = createCoordinatorRegistry(manager)
+  const workspaceToolNames = new Set(workerTools.definitions().map(tool => tool.name))
+  const registry: IToolRegistry = {
+    definitions: () => [...workerTools.definitions(), ...coordinatorTools.definitions()],
+    execute: (name, args, context) => (workspaceToolNames.has(name) ? workerTools : coordinatorTools)
+      .execute(name, args, context),
+  }
   ipcMain.handle(channels.subagentList, () => manager.list())
   ipcMain.handle(channels.subagentInspect, (_event, id: string) => manager.inspect(id))
   ipcMain.handle(channels.subagentSteer, (_event, id: string, instruction: string) => manager.steer(id, instruction, 'user'))

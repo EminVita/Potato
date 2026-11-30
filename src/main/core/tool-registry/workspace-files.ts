@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, rmdir, unlink, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { ToolRegistry, type ToolExecution, type WorkspaceWriteLock } from './tool-registry'
+import { registerCodeTools } from './code-tools'
+import { registerProjectCommand, type ApproveProjectCommand } from './project-command'
 
 export function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -77,8 +79,10 @@ export function toolParameters(properties: Record<string, object>, required = Ob
     Parameters<ToolRegistry['register']>[0]['parameters']
 }
 
-export function createWorkspaceRegistry(lock: WorkspaceWriteLock): ToolRegistry {
+export function createWorkspaceRegistry(lock: WorkspaceWriteLock, approveCommand?: ApproveProjectCommand): ToolRegistry {
   const registry = new ToolRegistry(lock)
+  registerCodeTools(registry)
+  registerProjectCommand(registry, approveCommand)
   const read = async (context: ToolExecution, path: string) =>
     readFile(await workspacePath(context.workspace, path), 'utf8')
   const list = async (context: ToolExecution, path: string) =>

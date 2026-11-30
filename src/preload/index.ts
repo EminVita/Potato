@@ -1,8 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import { channels, type AgentEvent, type InlineEvent, type HarnessApi, type SubagentSnapshot } from '../shared/protocol'
+import { channels, type AgentEvent, type CommandApproval, type InlineEvent, type HarnessApi, type SubagentSnapshot } from '../shared/protocol'
 
 const api: HarnessApi = {
+  listCommandApprovals: () => ipcRenderer.invoke(channels.approvalsList),
+  respondToCommandApproval: (id, allowed) => ipcRenderer.invoke(channels.approvalRespond, id, allowed),
+  onCommandApprovals(listener) {
+    const receive = (_event: IpcRendererEvent, requests: CommandApproval[]) => listener(requests)
+    ipcRenderer.on(channels.approvalsChanged, receive)
+    return () => ipcRenderer.removeListener(channels.approvalsChanged, receive)
+  },
   inlineList: (...args) => ipcRenderer.invoke(channels.inlineList, ...args),
   inlineCreate: (...args) => ipcRenderer.invoke(channels.inlineCreate, ...args),
   inlineReply: (...args) => ipcRenderer.invoke(channels.inlineReply, ...args),

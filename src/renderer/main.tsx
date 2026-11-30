@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { AuthStatus, InlineTarget, SendMode, WorkspaceInfo } from '../shared/protocol'
+import type { AuthStatus, CommandApproval, InlineTarget, SendMode, WorkspaceInfo } from '../shared/protocol'
 import { SubagentPanel, statusLabels } from './subagent-panel'
 import { ComposerInput } from './composer-input'
 import { commandUsage, parseSlashCommand, slashCommands } from '../shared/composer'
@@ -23,6 +23,9 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [auth, setAuth] = useState<AuthStatus>()
   const [authPending, setAuthPending] = useState(true)
+  const [approvals, setApprovals] = useState<CommandApproval[]>([])
+  const [respondingTo, setRespondingTo] = useState<string>()
+  const approval = approvals[0]
   const selected = sessions.sessions.find(session => session.sessionId === sessions.selected)
   const id = selected?.sessionId ?? ''
   const input = inputs[id] ?? ''
@@ -57,10 +60,34 @@ function App() {
     void updateWorkspace(window.harness.getWorkspace)
     const store = useSessions.getState()
     const unsubscribe = window.harness.onStream(store.apply)
+    let current = true
+    let receivedUpdate = false
+    const unsubscribeApprovals = window.harness.onCommandApprovals(requests => {
+      receivedUpdate = true
+      setApprovals(requests)
+    })
+    void window.harness.listCommandApprovals().then(requests => {
+      if (current && !receivedUpdate) setApprovals(requests)
+    }).catch(reason => { if (current) showError(reason) })
     void window.harness.list().then(store.replace).catch(showError).finally(() => setLoading(false))
     void window.harness.authStatus().then(setAuth).catch(showError).finally(() => setAuthPending(false))
-    return unsubscribe
+    return () => {
+      current = false
+      unsubscribe()
+      unsubscribeApprovals()
+    }
   }, [])
+
+  async function respondToApproval(requestId: string, allowed: boolean) {
+    setRespondingTo(requestId)
+    try {
+      await window.harness.respondToCommandApproval(requestId, allowed)
+    } catch (reason) {
+      showError(reason)
+    } finally {
+      setRespondingTo(undefined)
+    }
+  }
 
   function showError(reason: unknown) {
     const message = reason instanceof Error ? reason.message : String(reason)
@@ -257,6 +284,12 @@ function App() {
           {loading ? '正在加载会话…' : selected ? '输入消息，开始对话。' : '新建会话，开始对话。'}
         </div>}
         {selected?.messages.map(message => {
+          if (message.kind === 'tool_result' && ['apply_patch', 'run_project_command'].includes(message.name)) {
+            return <details key={message.id} open={message.name === 'apply_patch'}>
+              <summary>{message.name === 'apply_patch' ? '文件修改' : '命令结果'}{message.isError ? '（失败）' : ''}</summary>
+              <pre style={{ overflow: 'auto', maxHeight: '24rem' }}>{message.text}</pre>
+            </details>
+          }
           if (message.kind !== 'user' && message.kind !== 'assistant') return null
           return <article key={message.id} className={message.kind}>
             <strong>{message.kind === 'user' ? '你' : 'Coordinator'}</strong>
@@ -267,8 +300,29 @@ function App() {
           </article>
         })}
         {pending[id] && <article className="user"><strong>你</strong><p>{pending[id]}</p></article>}
+        {sessions.commands[id] && <details open>
+          <summary>命令实时输出</summary>
+          <pre style={{ overflow: 'auto', maxHeight: '24rem' }}>{sessions.commands[id].text}</pre>
+        </details>}
         {draft && <article><strong>Coordinator</strong><p>{draft}</p></article>}
       </section>
+      <div className="composer-area">
+      {approval && <section className="command-approval" role="dialog"
+        aria-labelledby="command-approval-title" aria-describedby="command-approval-description">
+        <strong id="command-approval-title">允许执行 npm run {approval.script}？</strong>
+        <div id="command-approval-description" className="command-approval-details">
+          <span>工作目录：{approval.workspace}</span>
+          <pre>{approval.command}</pre>
+          <span>脚本以桌面应用账户的权限运行，可以写入文件和访问网络。</span>
+        </div>
+        <div className="command-approval-actions">
+          {approvals.length > 1 && <span>另有 {approvals.length - 1} 项待审批</span>}
+          <button type="button" disabled={respondingTo === approval.id}
+            onClick={() => void respondToApproval(approval.id, false)}>拒绝</button>
+          <button type="button" className="send" disabled={respondingTo === approval.id}
+            onClick={() => void respondToApproval(approval.id, true)}>仅此次允许</button>
+        </div>
+      </section>}
       <form onSubmit={event => { event.preventDefault(); void submit(input) }}>
         {error && <p role="alert" className="error">{error}</p>}
         {notices[id] && <div className="composer-notice" role="status">
@@ -287,6 +341,7 @@ function App() {
           </button>
         </div>
       </form>
+      </div>
     </main>
     {!collapsed && <aside className="details" aria-label="会话详情">
       <div className="tabs" aria-label="详情视图">

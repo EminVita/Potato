@@ -8,6 +8,7 @@ export interface WorkspaceWriteLock {
 export interface ToolExecution {
   workspace: string
   signal: AbortSignal
+  reportOutput?(text: string): void
   assertCurrent?(): void
   checkpoint?: {
     checkWrite(path: string): Promise<void>

@@ -26,6 +26,34 @@ article { background: white; padding: 12px 15px; border: 1px solid #e1e7f1; bord
 article.user { background: #ebf0ff }
 article p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
 form { padding: 14px 22px; border-top: 1px solid #dee4ef }
+.composer-area { min-width: 0 }
+.command-approval {
+  margin: 0 22px 10px;
+  padding: 12px 15px;
+  border: 1px solid #c4cfe6;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 6px 20px #19243a18;
+}
+.command-approval-details { margin-top: 4px; color: #5b6880; overflow-wrap: anywhere }
+.command-approval-details pre {
+  margin: 6px 0;
+  padding: 6px 8px;
+  max-height: 7em;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-radius: 5px;
+  background: #eff2f8;
+  color: #19243a;
+}
+.command-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
 textarea { width: 100%; min-height: 74px; resize: vertical; padding: 10px; border: 1px solid #d8dfeb; border-radius: 8px }
 .actions { justify-content: space-between; margin-top: 6px }
 .send { background: #304a97; color: white; border-color: #304a97; min-width: 72px }

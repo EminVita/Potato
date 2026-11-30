@@ -15,6 +15,7 @@ export interface ReadonlySessionSnapshot {
 export type AgentEvent = Readonly<{ streamId: string } & (
   | { type: 'turn_start' | 'turn_end' }
   | { type: 'text_delta'; text: string }
+  | { type: 'command_output'; callId: string; text: string }
   | { type: 'tool_start' | 'tool_end'; callId: string; name: string; message?: string }
   | { type: 'error'; message: string }
 )>
@@ -75,6 +76,9 @@ export const channels = {
   authSelectModel: 'harness:auth:select-model',
   list: 'harness:sessions:list', create: 'harness:sessions:create',
   send: 'harness:chat:send', stream: 'harness:chat:stream',
+  approvalsList: 'harness:approvals:list',
+  approvalsChanged: 'harness:approvals:changed',
+  approvalRespond: 'harness:approvals:respond',
   subagentList: 'harness:subagents:list', subagentInspect: 'harness:subagents:inspect',
   subagentSteer: 'harness:subagents:steer', subagentPause: 'harness:subagents:pause',
   subagentResume: 'harness:subagents:resume', subagentKill: 'harness:subagents:kill',
@@ -91,7 +95,17 @@ export interface CompactionSummary {
 }
 
 export type SendMode = 'direct' | 'subagent'
+export interface CommandApproval {
+  id: string
+  workspace: string
+  script: 'test' | 'build'
+  command: string
+}
+
 export interface HarnessApi {
+  listCommandApprovals(): Promise<CommandApproval[]>
+  onCommandApprovals(listener: (requests: CommandApproval[]) => void): () => void
+  respondToCommandApproval(id: string, allowed: boolean): Promise<void>
   inlineList(sessionId: string): Promise<InlineAnnotationThread[]>
   inlineCreate(target: InlineTarget, comment: string): Promise<InlineAnnotationThread>
   inlineReply(id: string, comment: string): Promise<InlineAnnotationThread>

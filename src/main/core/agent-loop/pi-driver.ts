@@ -84,9 +84,10 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
     let toolContext: ReturnType<NonNullable<typeof request.worker>['toolContext']> = {}
     const tools: AgentTool[] = registry.definitions().map(tool => ({
       ...tool, label: tool.name,
-      execute: async (_id, args, signal) => ({
+      execute: async (callId, args, signal) => ({
         content: [{ type: 'text', text: await registry.execute(tool.name, args, {
           workspace, signal: signal ?? request.signal, ...toolContext,
+          reportOutput: text => request.emit({ streamId: request.streamId, type: 'command_output', callId, text }),
         }) }],
         details: null,
       }),

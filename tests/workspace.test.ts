@@ -16,6 +16,40 @@ beforeEach(async () => {
 })
 afterEach(() => rm(temporary, { recursive: true, force: true }))
 
+it('locates and patches a bug between approved failing and passing test runs', async () => {
+  await writeFile(join(workspace, 'package.json'), JSON.stringify({
+    type: 'module', scripts: { test: 'node --test', build: 'node --check add.js' },
+  }))
+  const original = 'export const add = (a, b) => a - b\r\n'
+  await writeFile(join(workspace, 'add.js'), original)
+  await writeFile(join(workspace, 'add.test.js'),
+    "import assert from 'node:assert/strict'\nimport { add } from './add.js'\nassert.equal(add(17, 25), 42)\n")
+  const approvals: string[] = []
+  const registry = createWorkspaceRegistry(new SharedWorkspaceWriteLock(), async command => {
+    approvals.push(command.script)
+    expect(command.workspace).toBe(workspace)
+    return approvals.length > 1
+  })
+  const context = { workspace, signal: new AbortController().signal }
+  const test = () => registry.execute('run_project_command', { script: 'test' }, context)
+  await expect(test()).rejects.toThrow('approval declined')
+  const failure = await test()
+  expect(failure).toMatch(/^Exit code 1 /)
+  expect(failure).toContain('AssertionError')
+  expect(await registry.execute('search_text', { query: 'a - b' }, context)).toContain('add.js:1:')
+  expect(await registry.execute('read_lines', { path: 'add.js', start: 1, end: 1 }, context))
+    .toBe('1: ' + original.trimEnd())
+  const patch = { path: 'add.js', start: 1, oldLines: [original.trimEnd()], newLines: ['export const add = (a, b) => a + b'] }
+  const diff = await registry.execute('apply_patch', patch, context)
+  expect(diff).toContain('-export const add = (a, b) => a - b\n+export const add = (a, b) => a + b')
+  expect(await readFile(join(workspace, 'add.js'), 'utf8')).toBe(patch.newLines[0] + '\r\n')
+  await expect(registry.execute('apply_patch', patch, context)).rejects.toThrow('Patch conflict')
+  expect(await test()).toMatch(/^Exit code 0 /)
+  expect(await registry.execute('run_project_command', { script: 'build' }, context)).toMatch(/^Exit code 0 /)
+  expect(approvals).toEqual(['test', 'test', 'test', 'build'])
+  console.log(diff)
+}, 30_000)
+
 it('creates directories recursively and rejects invalid paths and links', async () => {
   const registry = createWorkspaceRegistry(new SharedWorkspaceWriteLock())
   const context = { workspace, signal: new AbortController().signal }
