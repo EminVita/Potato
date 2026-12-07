@@ -128,7 +128,7 @@ export function AnnotatableMessage({ messageId, sessionId, revision, text, threa
       onClick={handleClick} onMouseMove={handleMouseMove} onMouseLeave={() => setHovering(false)}
       onContextMenu={contextMenu}><AnnotationMarkdown text={text} /></div>
     {threads.filter(thread => thread.status === 'open').map(thread => <button data-inline-decoration
-      className="annotation-marker" key={thread.id} onClick={() => open(thread.id)} title={thread.anchor.exact}>批注</button>)}
+      className="annotation-marker" key={thread.id} onClick={() => open(thread.id)} title={thread.anchor.exact}>评论</button>)}
   </>
 }
 
@@ -148,18 +148,19 @@ export function AnnotationPanel({ sessionId, threads, selected, setSelected, tar
     try { await action() } catch (error) { report(error) } finally { setBusy(false) }
   }
   return <section className="annotation-panel">
-    <nav aria-label="批注列表">
+    <nav aria-label="评论列表">
       {threads.map(item => <button key={item.id} aria-current={selected === item.id}
         onClick={() => { setComment(''); onRebind(undefined); setSelected(item.id) }}>
         {item.status === 'detached' ? '游离 · ' : item.status === 'resolved' ? '已解决 · ' : ''}{item.originalQuote.slice(0, 60)}
       </button>)}
     </nav>
-    {!threads.length && !creating && <p>这条会话还没有批注。</p>}
+    {!threads.length && !creating && <p>这条会话还没有评论。</p>}
     {(creating || thread) && <>
       <blockquote>{creating ? target.anchor.exact : thread?.originalQuote}</blockquote>
       {!creating && thread?.messages.map(message => <div key={message.replyId} className="annotation-reply">
         <strong>{message.role === 'user' ? '你' : '局部解释'}</strong>
         <div>{message.content}</div>
+        {message.content && <MessageFooter timestamp={message.createdAt} text={message.content} />}
         {message.status === 'streaming' && <small role="status">生成中…</small>}
         {message.status === 'failed' && <small>回复失败{message.error ? `：${message.error}` : ''}</small>}
         {message.status === 'cancelled' && <small>已取消</small>}
@@ -175,7 +176,7 @@ export function AnnotationPanel({ sessionId, threads, selected, setSelected, tar
           onCreated(result)
         })
       }}>
-        <textarea value={comment} onChange={event => setComment(event.target.value)} aria-label="批注留言"
+        <textarea value={comment} onChange={event => setComment(event.target.value)} aria-label="评论内容"
           placeholder={creating ? '想了解这段内容的什么？' : '继续追问'} />
         <button type="submit" disabled={busy || !comment.trim() || (!creating && streaming)}>发送留言</button>
       </form>}
@@ -191,3 +192,4 @@ export function AnnotationPanel({ sessionId, threads, selected, setSelected, tar
     </>}
   </section>
 }
+import { MessageFooter } from './message-footer'

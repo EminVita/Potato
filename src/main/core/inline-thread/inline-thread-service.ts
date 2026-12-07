@@ -70,7 +70,7 @@ export class InlineThreadService {
 
   rebind(id: string, target: InlineTarget) {
     const thread = this.get(id)
-    if (thread.sessionId !== target.sessionId || thread.status !== 'detached') throw new Error('无法重新绑定此批注。')
+    if (thread.sessionId !== target.sessionId || thread.status !== 'detached') throw new Error('无法重新绑定此评论。')
     return this.update({ ...thread, ...target, status: 'open' })
   }
 
@@ -90,12 +90,12 @@ export class InlineThreadService {
 
   private get(id: string) {
     const thread = this.threads.get(id)
-    if (!thread) throw new Error('找不到此批注。')
+    if (!thread) throw new Error('找不到此评论。')
     return thread
   }
 
   private assertIdle(id: string) {
-    if (this.runs.has(id) || this.writes.has(id)) throw new Error('此批注正在处理。')
+    if (this.runs.has(id) || this.writes.has(id)) throw new Error('此评论正在处理。')
   }
 
   private async update(thread: InlineAnnotationThread) {
@@ -125,7 +125,7 @@ export class InlineThreadService {
   private async start(previous: InlineAnnotationThread, comment?: string) {
     const { id } = previous
     this.assertIdle(id)
-    if (previous.status === 'resolved') throw new Error('此批注已解决。')
+    if (previous.status === 'resolved') throw new Error('此评论已解决。')
     if (comment !== undefined && (typeof comment !== 'string' || !comment.trim() || comment.length > 12000)) throw new Error('请输入留言。')
     const controller = new AbortController()
     const thread = structuredClone(previous)

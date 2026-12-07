@@ -49,7 +49,6 @@ describe('Phase 1 context', () => {
     const { runtime, input, persist } = fixture()
     const views: Message[][] = []
     const lastOnly: IContextCompactionStrategy = {
-      strategyVersion: 'last-only',
       async compact({ snapshot }) {
         return { revision: snapshot.revision, messages: snapshot.messages.slice(-1) }
       },
@@ -99,7 +98,7 @@ describe('Phase 1 context', () => {
       async () => { throw new Error('Unavailable') },
       async () => ({ revision: 2, messages: input.snapshot.messages.slice(-2) }),
     ]) {
-      await new AgentLoop(drive, { strategyVersion: 'test', compact })
+      await new AgentLoop(drive, { compact })
         .run({ ...input, runtime, streamId: 'stream', emit })
     }
     expect(drive).toHaveBeenCalledTimes(2)

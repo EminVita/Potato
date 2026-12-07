@@ -1,6 +1,14 @@
 import type { InlineAnnotationThread, Message, ReadonlySessionSnapshot } from '../../shared/protocol'
+import type { StoredChangeReview } from '../core/change-review/change-journal'
 
+import type { HistoryMemory } from '../core/context-manager/history-memory'
 export interface StorageOperations {
+  memoryGet: { args: [id: string]; result: HistoryMemory | null }
+  memorySave: { args: [id: string, memory: HistoryMemory]; result: null }
+  usageList: { args: [sessionId: string]; result: import('../../shared/protocol').ModelUsage[] }
+  usageSave: { args: [row: import('../../shared/protocol').ModelUsage]; result: string }
+  reviewList: { args: []; result: { sessionId: string; review: StoredChangeReview }[] }
+  reviewSave: { args: [sessionId: string, review: StoredChangeReview]; result: null }
   inlineList: { args: [sessionId: string]; result: InlineAnnotationThread[] }
   inlineSave: { args: [thread: InlineAnnotationThread]; result: null }
   inlineDelete: { args: [id: string]; result: null }

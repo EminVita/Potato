@@ -54,8 +54,6 @@ export function validateView(input: CompactionInput, view: CompactContextView): 
 }
 
 export class SlidingWindowStrategy implements IContextCompactionStrategy {
-  readonly strategyVersion = 'sliding-window/v1'
-
   async compact(input: CompactionInput): Promise<CompactContextView> {
     input.signal.throwIfAborted()
     const pinned = new Set(input.pinnedMessageIds)

@@ -62,12 +62,36 @@ describe('PiAuth', () => {
     const alternative = status.models.find(model => model.id !== status.selectedModelId)
     expect(alternative).toBeDefined()
     const modelId = alternative!.id
+    const signal = new AbortController().signal
+    expect((await auth.chat(signal, modelId)).model.id).toBe(modelId)
+    expect((await auth.status()).selectedModelId).toBe(status.selectedModelId)
+    await expect(auth.chat(signal, 'unknown-worker-model')).rejects.toThrow('所选子代理模型当前不可用。')
     expect((await auth.status(modelId)).selectedModelId).toBe(modelId)
     await expect(auth.status('unknown-model')).rejects.toThrow('此模型当前不可用。')
     await expect(auth.chat(new AbortController().signal)).resolves.toMatchObject({
       source: 'oauth', model: { id: modelId },
     })
   })
+  it('records API key window headers and flags a response without token counters', async () => {
+    const signal = new AbortController().signal
+    const selection = await createAuth('sk-test').chat(signal)
+    const registry = new ToolRegistry()
+    const runtime = new SessionRuntime({ sessionId: 'session', revision: 0, messages: [] }, async () => {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      'data: ' + JSON.stringify({ type: 'response.completed', response: { id: 'r', status: 'completed' } }) + '\n\n',
+      { headers: { 'content-type': 'text/event-stream', 'x-ratelimit-remaining-tokens': '543' } },
+    )))
+    const recordUsage = vi.fn(async () => {})
+    await createPiDriver(registry, directory, selection)({
+      runtime, streamId: 'worker', reviewTurnId: 'parent', agentLabel: 'Task-1', signal,
+      pinnedMessageIds: [], emit: () => {}, recordUsage, modelSpec: modelBudget(registry, selection.model),
+    }, { transformContext: async () => [{ kind: 'user', id: 'parent', text: 'Hi', timestamp: 1 }], commit: async () => {} })
+    expect(recordUsage).toHaveBeenCalledOnce()
+    expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({
+      turnId: 'parent', agent: 'Task-1', tokens: null, limits: ['剩余 543 tokens'],
+    }))
+  })
+
   it('streams OAuth replies through the agent loop using the selected model', async () => {
     await writeFile(authPath, JSON.stringify({
       openai: { type: 'oauth', access: 'test-access', refresh: 'test-refresh', expires: Date.now() + 3_600_000 },
@@ -77,7 +101,8 @@ describe('PiAuth', () => {
       { type: 'response.output_item.added', item: { ...output, content: [] } },
       { type: 'response.output_text.delta', delta: 'Hello' },
       { type: 'response.output_item.done', item: { ...output, content: [{ type: 'output_text', text: 'Hello' }] } },
-      { type: 'response.completed', response: { id: 'resp_test', status: 'completed' } },
+      { type: 'response.completed', response: { id: 'resp_test', status: 'completed',
+        usage: { input_tokens: 17, output_tokens: 25, total_tokens: 42 } } },
     ]
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
       expect(new Headers(init.headers).get('authorization')).toBe('Bearer test-access')
@@ -92,15 +117,20 @@ describe('PiAuth', () => {
     const registry = new ToolRegistry()
     const runtime = new SessionRuntime({ sessionId: 'test', revision: 0, messages: [] }, async () => {})
     const emit = vi.fn()
+    const recordUsage = vi.fn(async () => {})
     const commit = vi.fn(async () => {})
     await createPiDriver(registry, directory, selection)({
-      runtime, streamId: 'test', signal, pinnedMessageIds: ['user'], emit,
+      runtime, streamId: 'test', signal, pinnedMessageIds: ['user'], emit, reviewTurnId: 'user', recordUsage,
       modelSpec: modelBudget(registry, selection.model),
     }, {
       transformContext: async () => [{ kind: 'user', id: 'user', text: 'Hello', timestamp: 1 }],
       commit,
     })
     expect(fetch).toHaveBeenCalledOnce()
+    expect(recordUsage).toHaveBeenCalledOnce()
+    expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({
+      turnId: 'user', tokens: { input: 17, output: 25, total: 42 }, limits: [],
+    }))
     expect(emit).toHaveBeenCalledWith({ streamId: 'test', type: 'text_delta', text: 'Hello' })
     expect(commit).toHaveBeenCalledWith([expect.objectContaining({ kind: 'assistant', text: 'Hello' })])
   })

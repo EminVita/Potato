@@ -7,10 +7,13 @@ import {
 import type { Message, SendMode } from '../../../shared/protocol'
 import type { IToolRegistry } from '../tool-registry/tool-registry'
 import type { PiDriver } from './agent-loop'
+import { readLimits, readTokens, streamKey } from './provider-usage'
+import type { SimpleStreamOptions } from '@earendil-works/pi-ai'
 
 import { apiKeyModel, type ChatSelection } from '../auth/pi-auth'
-const systemPrompt = 'You are the coordinator. Reply in the user’s language. A background task reference such as @Task-1 refers to its short title. Use task control tools when the user asks for status or changes.'
+const systemPrompt = 'You are the coordinator. Reply in the user’s language. A background task reference such as @Task-1 refers to its short title. When referencing workspace code, use Markdown links with workspace-relative paths and verified line anchors, such as [implementation](src/main.ts#L10-L15). Use task control tools when the user asks for status or changes.'
 const maxOutputTokens = 4096
+const historicalToolResultExcerptLength = 600
 
 function assistant(content: AssistantMessage['content'], timestamp: number): AssistantMessage {
   return {
@@ -21,7 +24,17 @@ function assistant(content: AssistantMessage['content'], timestamp: number): Ass
   }
 }
 
-function project(history: readonly Message[]): LlmMessage[] {
+export function historicalToolResult(message: Extract<Message, { kind: 'tool_result' }>): string {
+  const limit = historicalToolResultExcerptLength
+  const heading = `Historical tool result (${message.isError ? 'error' : 'success'}, message ${message.id}):`
+  if (message.text.length <= 2 * limit) return `${heading}\n${message.text}`
+
+  const omitted = message.text.length - 2 * limit
+  return `${heading}\n${message.text.slice(0, limit)}\n[${omitted} characters omitted]\n${message.text.slice(-limit)}`
+}
+
+function project(history: readonly Message[], freshToolResultIds: readonly string[] = []): LlmMessage[] {
+  const freshResults = new Set(freshToolResultIds)
   const messages: LlmMessage[] = []
   const groups = new Map<string, AssistantMessage>()
   for (const message of history) {
@@ -50,7 +63,8 @@ function project(history: readonly Message[]): LlmMessage[] {
       }
       case 'tool_result':
         messages.push({ role: 'toolResult', toolCallId: message.callId, toolName: message.name,
-          content: [{ type: 'text', text: message.text }], isError: message.isError, timestamp })
+          content: [{ type: 'text', text: freshResults.has(message.id) ? message.text : historicalToolResult(message) }],
+          isError: message.isError, timestamp })
     }
   }
   return messages
@@ -63,7 +77,8 @@ export function modelBudget(registry: IToolRegistry, model: ChatSelection['model
   const overhead = 1024 + bytes(systemPrompt) + bytes(tools) + 128 * tools.length
   return {
     maxInputTokens: model.contextWindow - maxOutputTokens - overhead,
-    countTokens: (messages: readonly Message[]) => bytes(project(messages)) + 64 * messages.length,
+    countTokens: (messages: readonly Message[], freshToolResultIds?: readonly string[]) =>
+      bytes(project(messages, freshToolResultIds)) + 64 * messages.length,
   }
 }
 
@@ -86,7 +101,8 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
       ...tool, label: tool.name,
       execute: async (callId, args, signal) => ({
         content: [{ type: 'text', text: await registry.execute(tool.name, args, {
-          workspace, signal: signal ?? request.signal, ...toolContext,
+          sessionId: request.streamId, workspace, signal: signal ?? request.signal, journal: request.journal, reviewTurnId: request.reviewTurnId,
+          ...toolContext, chooseWorkerModel: request.chooseWorkerModel,
           reportOutput: text => request.emit({ streamId: request.streamId, type: 'command_output', callId, text }),
         }) }],
         details: null,
@@ -100,6 +116,7 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
     let failure: Error | undefined
     let latestToolIds: string[] = []
     let rounds = 0
+    let observation: { tokens: ReturnType<typeof readTokens>; limits: string[]; observedAt?: number } | undefined
 
     const events = agentLoop([], { systemPrompt: request.worker
       ? 'You are a background workspace worker. Follow the task and any subsequent user steering instructions. Report results in the user’s language.'
@@ -112,7 +129,7 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
           if (failure) return []
           if (++rounds > 8) throw new Error('已达到本次对话的模型调用上限。')
           await request.worker?.beforeModel()
-          return project(await hooks.transformContext(latestToolIds))
+          return project(await hooks.transformContext(latestToolIds), latestToolIds)
         } catch (error) {
           failure = error instanceof Error ? error : new Error(String(error))
           return []
@@ -135,20 +152,30 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
       if (failure) return failureStream(failure)
       try {
         while (request.worker?.needsBoundary()) {
-          if (await request.worker.beforeModel()) context.messages = project(await hooks.transformContext(latestToolIds))
+          if (await request.worker.beforeModel()) {
+            context.messages = project(await hooks.transformContext(latestToolIds), latestToolIds)
+          }
         }
         request.signal.throwIfAborted()
         toolContext = request.worker?.toolContext() ?? {}
         const { signal, maxTokens } = options ?? {}
-        if (selection.source === 'api_key') {
-          return streamSimple(selection.model, context, { signal, maxTokens, apiKey: selection.apiKey })
+        const current: NonNullable<typeof observation> = { tokens: null, limits: [] }
+        observation = current
+        const opts: SimpleStreamOptions = { signal, maxTokens,
+          onResponse(response) {
+            current.observedAt = Date.now()
+            current.limits = readLimits(response.headers, selection.source)
+          },
+          onProviderStreamEvent(event) {
+            const tokens = readTokens(event)
+            if (tokens) current.tokens = tokens
+          },
         }
+        if (selection.source === 'api_key') return streamKey(selection, context, opts)
         // The two Pi versions share the message/event wire format used by agentLoop.
         // ModelRuntime owns the OAuth request, including token refresh and provider headers.
         type OAuthContext = Parameters<typeof selection.runtime.streamSimple>[1]
-        return selection.runtime.streamSimple(selection.model, context as OAuthContext, {
-          signal, maxTokens,
-        }) as unknown as ReturnType<typeof streamSimple>
+        return selection.runtime.streamSimple(selection.model, context as OAuthContext, opts) as unknown as ReturnType<typeof streamSimple>
       } catch (error) {
         return failureStream(error)
       }
@@ -157,6 +184,15 @@ export function createPiDriver(registry: IToolRegistry, workspace: string, selec
     for await (const event of events) {
       switch (event.type) {
         case 'turn_start': send({ streamId, type: 'turn_start' }); break
+        case 'message_end': {
+          const reply = event.message
+          if (reply.role === 'assistant' && observation && request.reviewTurnId && request.recordUsage) {
+            await request.recordUsage({ id: randomUUID(), turnId: request.reviewTurnId, model: selection.model.id,
+              agent: request.agentLabel ?? 'Coordinator', source: selection.source, ...observation })
+          }
+          observation = undefined
+          break
+        }
         case 'message_update':
           if (event.assistantMessageEvent.type === 'text_delta') {
             send({ streamId, type: 'text_delta', text: event.assistantMessageEvent.delta })

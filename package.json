@@ -26,6 +26,7 @@
     "@mariozechner/pi-ai": "0.57.1",
     "ajv": "8.17.1",
     "better-sqlite3": "13.2.0",
+    "diff": "8.0.4",
     "marked": "18.0.11",
     "react": "19.1.1",
     "react-dom": "19.1.1",

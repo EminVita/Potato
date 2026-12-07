@@ -5,7 +5,7 @@ export interface ModelBudgetSpec {
   readonly maxInputTokens: number
   // Count the full projected request history, including message framing.
   // Implementations must supply a conservative upper bound for their model.
-  countTokens(messages: readonly Message[]): number
+  countTokens(messages: readonly Message[], freshToolResultIds?: readonly string[]): number
 }
 export interface CompactionInput {
   sessionId: string
@@ -19,6 +19,5 @@ export interface CompactContextView {
   readonly messages: readonly Message[]
 }
 export interface IContextCompactionStrategy {
-  readonly strategyVersion: string
   compact(input: CompactionInput): Promise<CompactContextView>
 }

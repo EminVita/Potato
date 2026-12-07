@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { SubagentSnapshot, SubagentStatus } from '../shared/protocol'
+import { RevertPreview } from './revert-preview'
+import type { RevertPreview as Preview, SubagentSnapshot, SubagentStatus } from '../shared/protocol'
 
 export const statusLabels: Record<SubagentStatus, string> = {
   queued: '排队中', running: '运行中', pausing: '正在暂停', paused: '已暂停',
@@ -36,6 +37,7 @@ export function SubagentPanel() {
 }
 
 function TaskCard({ task, merge }: { task: SubagentSnapshot; merge(task: SubagentSnapshot): void }) {
+  const [preview, setPreview] = useState<{ version: number; files: Preview }>()
   const [editing, setEditing] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [error, setError] = useState('')
@@ -59,6 +61,7 @@ function TaskCard({ task, merge }: { task: SubagentSnapshot; merge(task: Subagen
   return <article className="subagent-card">
     <div className="task-heading"><strong>@{task.title}</strong><span data-status={task.status}>{statusLabels[task.status]}</span></div>
     <p>{task.goal}</p>
+    {task.modelId && <p className="task-info">模型：{task.modelId}</p>}
     <p className="task-info">当前工具：{task.currentTool ?? '无'}<br />快照：{checkpointLabels[task.checkpoint]}</p>
     {!!task.modifiedFiles.length && <details><summary>已修改 {task.modifiedFiles.length} 个文件</summary>
       <ul>{task.modifiedFiles.map(path => <li key={path}>{path}</li>)}</ul>
@@ -69,6 +72,14 @@ function TaskCard({ task, merge }: { task: SubagentSnapshot; merge(task: Subagen
         {[...task.logs].reverse().map(log => <li key={log.seq}>{log.text}</li>)}
       </ol>
     </details>
+    {task.commandOutputs?.map(item => <details open key={item.callId}><summary>命令输出 · {item.callId}</summary>
+      <pre className="task-output">{item.text}</pre></details>)}
+    {preview && <section aria-label="确认回滚快照"><RevertPreview files={preview.files} />
+      <button disabled={busy} onClick={() => setPreview(undefined)}>取消</button>
+      <button disabled={busy} onClick={() => void act(async () => {
+        setPreview(undefined)
+        merge(await api.rollbackSubagent(id, preview.version))
+      })}>确认回退</button></section>}
     {!!task.commands.length && <details open><summary>纠偏记录</summary>
       <ul>{task.commands.map(command => <li key={command.commandId}>{commandLabels[command.status]} · {command.instruction}</li>)}</ul>
     </details>}
@@ -82,7 +93,7 @@ function TaskCard({ task, merge }: { task: SubagentSnapshot; merge(task: Subagen
       {!terminal && <button disabled={busy} onClick={() => control(api.killSubagent)}>终止</button>}
       {(terminal || task.status === 'paused') && (task.checkpoint === 'ready' ||
         (task.checkpoint === 'failed' && task.modifiedFiles.length > 0)) &&
-        <button disabled={busy} onClick={() => control(api.rollbackSubagent)}>回滚快照</button>}
+        <button disabled={busy} onClick={() => void act(async () => setPreview(await api.previewCheckpoint(id)))}>回滚快照</button>}
     </div>
     {editing && !terminal && <form className="task-steering" onSubmit={event => {
       event.preventDefault()

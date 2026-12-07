@@ -2,7 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAssistantMessageEventStream, streamSimple, type AssistantMessage } from '@mariozechner/pi-ai'
+import { createAssistantMessageEventStream, type AssistantMessage } from '@mariozechner/pi-ai'
+import { streamKey } from '../src/main/core/agent-loop/provider-usage'
 import { AgentLoop } from '../src/main/core/agent-loop/agent-loop'
 import { createPiDriver, modelBudget } from '../src/main/core/agent-loop/pi-driver'
 import { apiKeyModel } from '../src/main/core/auth/pi-auth'
@@ -11,9 +12,9 @@ import type { RunWorker } from '../src/main/core/subagent-manager/subagent-manag
 import { SharedWorkspaceWriteLock } from '../src/main/core/tool-registry/workspace-write-lock'
 import { createWorkspaceRegistry } from '../src/main/core/tool-registry/workspace-files'
 
-vi.mock('@mariozechner/pi-ai', async importOriginal => ({
-  ...await importOriginal<typeof import('@mariozechner/pi-ai')>(),
-  streamSimple: vi.fn(),
+vi.mock('../src/main/core/agent-loop/provider-usage', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/main/core/agent-loop/provider-usage')>(),
+  streamKey: vi.fn(),
 }))
 
 function gate() {
@@ -44,6 +45,28 @@ describe('Subagent Phase 2', () => {
     manager = new SubagentManager(workspace, lock, worker)
     return manager.spawn('Edit files')
   }
+
+  it('keeps output by command and requires a fresh preview before reverting command edits', async () => {
+    const task = start(async request => {
+      for (const [callId, text] of [['test', 'first'], ['build', 'other'], ['test', ' second']]) {
+        request.emit({ type: 'command_output', streamId: request.streamId, callId, text })
+      }
+      await writeFile(join(workspace, 'generated'), 'changed')
+      request.worker!.toolContext().checkpoint!.recordCommand!([
+        {path: 'generated', before: undefined, after: Buffer.from('changed')},
+      ])
+    })
+    await vi.waitFor(() => expect(manager.inspect(task.subagentId).status).toBe('completed'))
+    expect(manager.inspect(task.subagentId).commandOutputs).toEqual([
+      { callId: 'test', text: 'first second' }, { callId: 'build', text: 'other' },
+    ])
+    const preview = manager.previewCheckpoint(task.subagentId)
+    expect(preview.files[0].diff).toContain('-changed')
+    await expect(manager.rollbackCheckpoint(task.subagentId)).rejects.toThrow('确认回退')
+    await expect(manager.rollbackCheckpoint(task.subagentId, preview.version - 1)).rejects.toThrow('重新查看')
+    await manager.rollbackCheckpoint(task.subagentId, preview.version)
+    await expect(readFile(join(workspace, 'generated'))).rejects.toMatchObject({code: 'ENOENT'})
+  })
 
   it('returns from spawn and inspect while the worker is waiting', async () => {
     const entered = gate()
@@ -100,7 +123,7 @@ describe('Subagent Phase 2', () => {
   it('passes steering to the real Pi driver after the previous tool batch settles', async () => {
     const modelEntered = gate()
     const answer = createAssistantMessageEventStream()
-    const model = vi.mocked(streamSimple).mockReset().mockImplementationOnce(() => {
+    const model = vi.mocked(streamKey).mockReset().mockImplementationOnce(() => {
       modelEntered.open()
       return answer
     })

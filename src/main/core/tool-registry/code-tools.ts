@@ -21,9 +21,9 @@ function lines(value: string) {
   return result
 }
 
-async function search(context: ToolExecution, query: string, scope: string) {
+export async function searchWorkspaceText(context: ToolExecution, query: string, scope: string) {
   const queue = [scope]
-  const matches: string[] = []
+  const matches: {path: string; line: number; column: number; text: string}[] = []
   let visited = 0
   for (let index = 0; index < queue.length && visited < 5000; index++) {
     context.signal.throwIfAborted()
@@ -46,24 +46,26 @@ async function search(context: ToolExecution, query: string, scope: string) {
         const column = value.indexOf(query)
         if (column < 0) continue
         const start = Math.max(0, column - 80)
-        matches.push(`${path}:${index + 1}:${column + 1}: ${value.slice(start, start + 300)}`)
-        if (matches.length === 100) return matches.join('\n') + '\n[100 match limit reached]'
+        matches.push({path, line: index + 1, column: column + 1, text: value.slice(start, start + 300)})
+        if (matches.length === 100) return {matches, limited: '[100 match limit reached]'}
       }
     } catch (error) {
       context.signal.throwIfAborted()
       if (index === 0) throw error
     }
   }
-  return (matches.join('\n') || 'No matches') + (queue.length === 5000 ? '\n[Search limited to 5000 entries]' : '')
+  return {matches, limited: queue.length === 5000 ? '[Search limited to 5000 entries]' : ''}
 }
 
 export function registerCodeTools(registry: ToolRegistry) {
   registry.register({
     name: 'search_text', description: 'Search for literal, case-sensitive text in workspace files. Returns path:line:column.',
     parameters: toolParameters({ query: { ...text, maxLength: 200 }, path: text }, ['query']),
-    execute(args, context) {
+    async execute(args, context) {
       const { query, path = '.' } = args as { query: string; path?: string }
-      return search(context, query, path)
+      const {matches, limited} = await searchWorkspaceText(context, query, path)
+      const output = matches.map(m => `${m.path}:${m.line}:${m.column}: ${m.text}`).join('\n')
+      return (output || 'No matches') + (limited ? '\n' + limited : '')
     },
   })
   registry.register({

@@ -6,13 +6,15 @@ import type { WorkspaceWriteLock } from '../tool-registry/tool-registry'
 import { Checkpoint } from './checkpoint'
 
 type WorkerHooks = NonNullable<AgentRun['worker']>
-export type RunWorker = (request: Omit<AgentRun, 'modelSpec'> & { workspace: string }) => Promise<void>
+export type RunWorker = (request: Omit<AgentRun, 'modelSpec'> & { workspace: string; modelId?: string }) => Promise<void>
 
 interface Task {
   readonly workspace: string
   snapshot: SubagentSnapshot
   readonly controller: AbortController
   readonly runtime: SessionRuntime
+  readonly journal?: AgentRun['journal']
+  readonly reviewTurnId?: string
   checkpoint?: Checkpoint
   wake?: () => void
   seq: number
@@ -36,16 +38,16 @@ export class SubagentManager {
     private readonly publish: (state: SubagentSnapshot) => void = () => {},
   ) {}
 
-  spawn(goal: string): SubagentSnapshot {
+  spawn(goal: string, journal?: AgentRun['journal'], reviewTurnId?: string, modelId?: string): SubagentSnapshot {
     if (typeof goal !== 'string' || !goal.trim()) throw new Error('请输入任务目标。')
     const subagentId = randomUUID()
     const title = 'Task-' + (this.tasks.size + 1)
     const runtime = new SessionRuntime({ sessionId: subagentId, revision: 0, messages: [] }, async () => {})
     const task: Task = {
       workspace: typeof this.workspace === 'function' ? this.workspace() : this.workspace,
-      controller: new AbortController(), runtime, seq: 0,
+      controller: new AbortController(), runtime, journal, reviewTurnId, seq: 0,
       snapshot: Object.freeze({
-        subagentId, title, goal: goal.trim(), generation: 1, stateVersion: 0,
+        subagentId, title, modelId, goal: goal.trim(), generation: 1, stateVersion: 0,
         status: 'queued', currentTool: null, streamingText: '', checkpoint: 'pending',
         logs: Object.freeze([]), modifiedFiles: Object.freeze([]), commands: Object.freeze([]),
       }),
@@ -103,7 +105,13 @@ export class SubagentManager {
     return task.snapshot
   }
 
-  async rollbackCheckpoint(id: string): Promise<SubagentSnapshot> {
+  previewCheckpoint(id: string) {
+    const task = this.task(id)
+    if (!task.checkpoint) throw new Error('快照尚未就绪。')
+    return { version: task.checkpoint.revision, files: task.checkpoint.preview() }
+  }
+
+  async rollbackCheckpoint(id: string, version?: number): Promise<SubagentSnapshot> {
     const task = this.task(id)
     if (!isTerminal(task.snapshot.status) && task.snapshot.status !== 'paused') {
       throw new Error('请先暂停或终止任务，再回滚快照。')
@@ -113,7 +121,13 @@ export class SubagentManager {
     const checkpoint = task.checkpoint
     this.update(task, { checkpoint: 'rolling_back', generation: task.snapshot.generation + 1 }, '正在回滚快照')
     try {
-      await this.lock.withWriteLock(task.workspace, new AbortController().signal, () => checkpoint.restore())
+      const signal = new AbortController().signal
+      await this.lock.withWriteLock(task.workspace, signal, async () => {
+        if (version !== undefined && version !== checkpoint.revision) throw new Error('快照已更新，请重新查看差异。')
+        if (checkpoint.needsReview && version === undefined) throw new Error('命令期间的改动可能包含手动编辑，请在任务面板查看差异并确认回退。')
+        const changes = await checkpoint.restore()
+        if (task.journal && task.reviewTurnId) await task.journal.push(task.reviewTurnId, '回滚子任务', changes)
+      })
       if (task.snapshot.status === 'paused') this.kill(id)
       checkpoint.discardUnmodified()
       return this.update(task, { checkpoint: 'rolled_back' }, '快照已回滚')
@@ -182,6 +196,15 @@ export class SubagentManager {
       case 'turn_start': this.update(task, {}, '开始新一轮'); break
       case 'tool_start': this.update(task, { currentTool: event.name }, '执行 ' + event.name); break
       case 'tool_end': this.update(task, { currentTool: null }, event.message ?? ('结束 ' + event.name)); break
+      case 'command_output': {
+        const outputs = [...(task.snapshot.commandOutputs ?? [])]
+        const index = outputs.findIndex(item => item.callId === event.callId)
+        const item = { callId: event.callId, text: ((outputs[index]?.text ?? '') + event.text).slice(-24000) }
+        if (index < 0) outputs.push(item)
+        else outputs[index] = item
+        this.update(task, { commandOutputs: outputs.slice(-8) })
+        break
+      }
       case 'text_delta':
         this.update(task, { streamingText: (task.snapshot.streamingText + event.text).slice(-4000) })
         break
@@ -220,7 +243,8 @@ export class SubagentManager {
         },
       }
       await this.runWorker({ runtime: task.runtime, streamId: id, pinnedMessageIds: [id], signal,
-        workspace: task.workspace, worker, emit: event => this.event(task, event) })
+        workspace: task.workspace, modelId: task.snapshot.modelId, agentLabel: task.snapshot.title, worker, journal: task.journal, reviewTurnId: task.reviewTurnId,
+        emit: event => this.event(task, event) })
       if (!signal.aborted) {
         await this.waitWhilePaused(task)
         this.finish(task, 'completed', '任务已完成')

@@ -1,14 +1,12 @@
 import { spawn, execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
-import type { ToolRegistry, ToolExecution } from './tool-registry'
+import type { ToolRegistry, ToolExecution, WorkspaceWriteLock } from './tool-registry'
+import { captureProject, projectChanges } from '../change-review/project-snapshot'
 import { toolParameters, workspacePath } from './workspace-files'
+import type { CommandApproval } from '../../../shared/protocol'
 
-interface ProjectCommand {
-  workspace: string
-  script: 'test' | 'build'
-  command: string
-}
+type ProjectCommand = Omit<CommandApproval, 'id'>
 
 export type ApproveProjectCommand = (command: ProjectCommand, signal: AbortSignal) => Promise<boolean>
 
@@ -27,6 +25,7 @@ async function run(command: ProjectCommand, context: ToolExecution) {
   const { executable, args } = process.platform === 'win32'
     ? await npmOnWindows() : { executable: 'npm', args: [] }
   context.signal.throwIfAborted()
+  context.assertCurrent?.()
   const started = Date.now()
   const signal = AbortSignal.any([context.signal, AbortSignal.timeout(120_000)])
   const env = { ...process.env }
@@ -72,12 +71,11 @@ async function run(command: ProjectCommand, context: ToolExecution) {
   })
 }
 
-export function registerProjectCommand(registry: ToolRegistry, approve?: ApproveProjectCommand) {
+export function registerProjectCommand(registry: ToolRegistry, lock: WorkspaceWriteLock, approve?: ApproveProjectCommand) {
   registry.register({
     name: 'run_project_command',
     description: 'With desktop approval, run the workspace package.json test or build script. Returns its exit code and output.',
     parameters: toolParameters({ script: { enum: ['test', 'build'] } }),
-    mutatesWorkspace: true,
     async execute(args, context) {
       const { script } = args as { script: ProjectCommand['script'] }
       const workspace = await workspacePath(context.workspace, '.', true)
@@ -87,13 +85,25 @@ export function registerProjectCommand(registry: ToolRegistry, approve?: Approve
       const command: unknown = JSON.parse(source.replace(/^\uFEFF/, '')).scripts?.[script]
       if (typeof command !== 'string' || !command.trim()) throw new Error(`Missing package.json scripts.${script}`)
       if (!(await approve?.({ workspace, script, command }, context.signal))) throw new Error('Command approval declined')
-      context.signal.throwIfAborted()
-      context.assertCurrent?.()
-      if (await workspacePath(workspace, 'package.json') !== manifest ||
-          await readFile(manifest, { encoding: 'utf8', signal: context.signal }) !== source) {
-        throw new Error('package.json changed after approval. Request approval again.')
-      }
-      return run({ workspace, script, command }, context)
+      return lock.withWriteLock(workspace, context.signal, async () => {
+        context.assertCurrent?.()
+        const observed = context.journal || context.checkpoint
+        const before = observed ? await captureProject(workspace, context.signal) : undefined
+        if (await workspacePath(workspace, 'package.json') !== manifest ||
+            await readFile(manifest, { encoding: 'utf8', signal: context.signal }) !== source) {
+          throw new Error('package.json changed after approval. Request approval again.')
+        }
+        try {
+          return await run({ workspace, script, command }, context)
+        } finally {
+          if (before) {
+            const after = await captureProject(workspace)
+            const changes = await projectChanges(workspace, before, after)
+            context.checkpoint?.recordCommand?.(changes)
+            await context.journal?.recordCommand(context.reviewTurnId, script, changes)
+          }
+        }
+      })
     },
   })
 }

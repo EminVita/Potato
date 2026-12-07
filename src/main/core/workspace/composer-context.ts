@@ -38,27 +38,27 @@ export async function listWorkspaceFiles(workspace: string, query = ''): Promise
   return results
 }
 
-async function readAttachment(workspace: string, path: string): Promise<string | undefined> {
+export async function readWorkspaceText(workspace: string, path: string, limit = maxAttachmentBytes): Promise<string | undefined> {
   const target = await workspacePath(workspace, path)
   const before = await lstat(target)
-  if (!before.isFile() || before.nlink !== 1 || before.size > maxAttachmentBytes) return
+  if (!before.isFile() || before.nlink !== 1 || before.size > limit) return
   const file = await open(target, constants.O_RDONLY |
     (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
   try {
     const stat = await file.stat()
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxAttachmentBytes ||
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit ||
         stat.dev !== before.dev || stat.ino !== before.ino ||
         await workspacePath(workspace, path) !== target) return
     const current = await lstat(target)
     if (!current.isFile() || current.nlink !== 1 || current.dev !== stat.dev || current.ino !== stat.ino) return
-    const buffer = Buffer.alloc(maxAttachmentBytes + 1)
+    const buffer = Buffer.alloc(limit + 1)
     let length = 0
     while (length < buffer.length) {
       const { bytesRead } = await file.read(buffer, length, buffer.length - length, length)
       if (!bytesRead) break
       length += bytesRead
     }
-    if (length > maxAttachmentBytes) return
+    if (length > limit) return
     const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length))
     if (!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text)) return text
   } finally {
@@ -70,7 +70,7 @@ export async function resolveFileMentions(workspace: string, text: string) {
   const files: { path: string; text: string }[] = []
   for (const path of mentionedFiles(text)) {
     try {
-      const content = await readAttachment(workspace, path)
+      const content = await readWorkspaceText(workspace, path)
       if (content === undefined) continue
       files.push({ path, text: content })
       if (files.length === maxAttachments) break

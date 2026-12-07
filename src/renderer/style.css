@@ -1,25 +1,52 @@
+.actions .context-ring { border: 0; border-radius: 50%; width: 36px; height: 36px; padding: 3px; display: grid; place-items: stretch; }
+.context-ring span { border-radius: 50%; background: Canvas; color: CanvasText; display: grid; place-items: center; font: 10px system-ui; }
 * { box-sizing: border-box }
 body { margin: 0; color: #19243a; background: #f8f9fc; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif }
 button, select, textarea { font: inherit; color: inherit }
 button, select { border: 1px solid #d8dfeb; border-radius: 7px; background: white; padding: 7px 11px }
 button { cursor: pointer }
 button:disabled { opacity: .5; cursor: default }
-.layout { display: grid; grid-template-columns: 216px minmax(320px, 1fr) 252px; height: 100dvh }
+.layout { display: grid; grid-template-columns: clamp(165px, 17vw, 260px) minmax(320px, 1fr) minmax(310px, 33vw); grid-template-rows: minmax(0, 1fr); height: 100dvh; overflow: hidden }
 .layout.collapsed { grid-template-columns: 216px minmax(320px, 1fr) }
 aside { padding: 18px 14px; overflow: auto; background: #eff2f8 }
 .sessions { border-right: 1px solid #dee4ef }
 .details { border-left: 1px solid #dee4ef }
+.details .tabs { flex-wrap: wrap }
+.change-review h2 { font-size: 16px; margin: 14px 0 6px }
+.change-review h3 { font-size: 13px; margin: 14px 0 6px }
+.review-list { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none }
+.review-list li { display: flex; align-items: center; gap: 5px; justify-content: space-between; min-width: 0 }
+.review-list li > :first-child { min-width: 0 }
+.review-list li > button:last-child { flex-shrink: 0 }
+.review-path { text-align: left; overflow-wrap: anywhere }
+.review-path span, .review-steps small { color: #5b6880 }
+.review-steps small { display: block; overflow-wrap: anywhere }
+.review-confirm { background: white; padding: 8px; border: 1px solid #c4cfe6; border-radius: 7px }
+.review-confirm p { margin: 0 0 6px; overflow-wrap: anywhere }
+.review-confirm button + button { margin-left: 5px }
+.details { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; background: #fafbfe }
+.details .tabs { flex: 0 0 auto; flex-wrap: nowrap; gap: 2px; padding: 0 10px; border-bottom: 1px solid #d8dfeb; background: #eff2f8; min-height: 56px }
+.details .tabs button { align-self: stretch; background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: 0; white-space: nowrap }
+.details .tabs button[aria-selected="true"] { border-bottom-color: #304a97; color: #243e87; font-weight: 600 }
+.side-view { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px }
+.review-list:not(.review-steps) li { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid #dee4ef; padding: 5px 0 }
+.review-path { background: transparent; border: 0 }
+.review-inline-diff { grid-column: 1 / -1; min-width: 0 }
+.review-inline-diff pre { margin: 0; padding: 8px; overflow: auto; max-height: 55vh; background: #eff2f8; font-size: 12px }
+.review-inline-diff pre span { white-space: pre }
+.diff-added { background: #def6e5; color: #14562b }
+.diff-removed { background: #fde7e9; color: #862535 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; margin-bottom: 20px }
 .brand span { background: #304a97; color: white; border-radius: 7px; padding: 4px 9px }
 .new, nav button { width: 100%; text-align: left }
 nav { margin-top: 12px; display: grid; gap: 5px }
 nav button { background: transparent; border-color: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 nav button[aria-current="true"], .tabs button[aria-pressed="true"] { background: #dfe7fa; border-color: #cad7f1 }
-main { min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
+main { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
 header, .actions, .tabs { display: flex; gap: 8px; align-items: center }
 header { justify-content: space-between; padding: 15px 22px; border-bottom: 1px solid #dee4ef }
 h1 { margin: 0; font-size: 17px }
-.history { overflow: auto; padding: 22px max(22px, calc((100% - 670px)/2)) }
+.history { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px max(22px, calc((100% - 670px)/2)) }
 .empty, .placeholder { color: #5b6880 }
 .empty { text-align: center; margin-top: 17vh }
 article { background: white; padding: 12px 15px; border: 1px solid #e1e7f1; border-radius: 10px; margin: 0 0 12px }
@@ -27,6 +54,12 @@ article.user { background: #ebf0ff }
 article p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
 form { padding: 14px 22px; border-top: 1px solid #dee4ef }
 .composer-area { min-width: 0 }
+.message-footer { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 6px; color: #5b6880; font-size: 12px; font-variant-numeric: tabular-nums }
+.message-footer button { position: relative; width: 28px; height: 28px; padding: 0; color: inherit; background: transparent; border: 0 }
+.message-footer button:hover, .message-footer button:focus-visible { background: #dfe7f5 }
+.copy-icon::before, .copy-icon::after { content: ''; position: absolute; width: 10px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px }
+.copy-icon::before { top: 6px; left: 10px }
+.copy-icon::after { top: 9px; left: 7px; background: white }
 .command-approval {
   margin: 0 22px 10px;
   padding: 12px 15px;
@@ -59,7 +92,7 @@ textarea { width: 100%; min-height: 74px; resize: vertical; padding: 10px; borde
 .send { background: #304a97; color: white; border-color: #304a97; min-width: 72px }
 .error { color: #992d3b; margin: 0 0 8px }
 @media (max-width: 950px) {
-  .layout { grid-template-columns: 175px minmax(320px, 1fr) 219px }
+  .layout { grid-template-columns: 150px minmax(310px, 1fr) minmax(258px, 32vw) }
   .layout.collapsed { grid-template-columns: 175px minmax(320px, 1fr) }
 }
 
@@ -146,3 +179,10 @@ textarea { width: 100%; min-height: 74px; resize: vertical; padding: 10px; borde
 .composer-notice { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; overflow: auto; overflow-wrap: anywhere; max-height: 24vh; margin-bottom: 8px; padding: 8px 10px; border-radius: 6px; background: #eaf0fb; }
 .composer-notice-body { white-space: pre-wrap; flex: 1; }
 .composer-notice-close { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; color: #566784; flex-shrink: 0; }
+.turn-usage, article > small { font-size: .82rem; color: #58647a; margin-top: .5rem; }
+.turn-usage summary { cursor: pointer; }
+.turn-usage ul { padding-left: 1.35rem; }
+main > header { position: relative; }
+.quota-card { position: absolute; z-index: 5; top: 100%; right: 1rem; max-width: min(24rem, 90%);
+  background: white; border: 1px solid #d8dfed; border-radius: .7rem; padding: 1rem; }
+.revert-preview, .task-output { max-height: 42vh; overflow: auto; }

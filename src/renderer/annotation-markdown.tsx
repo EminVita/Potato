@@ -1,5 +1,22 @@
-import { Fragment, useMemo, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useMemo, type ReactNode } from 'react'
 import { marked, type Token, type Tokens } from 'marked'
+
+import { parseReplyLink, type ReplyLink } from '../shared/reply-link'
+
+export const ReplyLinkContext = createContext<((target: ReplyLink) => void) | undefined>(undefined)
+
+function ReplyAnchor({ token }: { token: Tokens.Link }) {
+  const open = useContext(ReplyLinkContext)
+  const target = parseReplyLink(token.href)
+  const label = render(token.tokens)
+  if (!target || !open) return <>{label}</>
+  return <a href={token.href} title={token.title || token.href} className="reply-link"
+    onAuxClick={e => e.preventDefault()} onClick={e => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (window.getSelection()?.isCollapsed !== false) open(target)
+    }}>{label}</a>
+}
 
 function render(tokens: Token[]): ReactNode {
   return tokens.map((token, i) => <Fragment key={i}>{renderToken(token)}</Fragment>)
@@ -35,7 +52,7 @@ function renderToken(token: Token): ReactNode {
           {row.map((cell, j) => <td key={j}>{render(cell.tokens)}</td>)}
         </tr>)}</tbody></table>
     }
-    case 'link': return render((token as Tokens.Link).tokens)
+    case 'link': return <ReplyAnchor token={token as Tokens.Link} />
     case 'image': return (token as Tokens.Image).text
     case 'text': {
       const text = token as Tokens.Text

@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 680" width="1120" height="680" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accentBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="680" fill="url(#bgGrad)" rx="16"/>
+
+  <!-- Subtle Grid -->
+  <g stroke="#1e293b" stroke-width="1" opacity="0.5">
+    <path d="M0 80 H1120 M0 160 H1120 M0 240 H1120 M0 320 H1120 M0 400 H1120 M0 480 H1120 M0 560 H1120"/>
+    <path d="M140 0 V680 M280 0 V680 M420 0 V680 M560 0 V680 M700 0 V680 M840 0 V680 M980 0 V680"/>
+  </g>
+
+  <!-- Header -->
+  <text x="560" y="44" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" letter-spacing="0.5">Agent Harness — System Architecture</text>
+  <rect x="440" y="54" width="240" height="3" rx="1.5" fill="url(#accentBlue)"/>
+
+  <!-- Layer 1: Renderer (Workbench UI) -->
+  <rect x="60" y="80" width="1000" height="118" rx="12" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+  <rect x="60" y="80" width="6" height="118" rx="3" fill="#38bdf8"/>
+  <text x="86" y="108" fill="#38bdf8" font-size="13" font-weight="700" letter-spacing="1">RENDERER PROCESS · WORKBENCH UI (Electron + React 19 + Zustand)</text>
+
+  <g transform="translate(86, 122)">
+    <rect x="0" y="0" width="225" height="58" rx="8" fill="#0f172a" stroke="#334155"/>
+    <text x="14" y="24" fill="#f1f5f9" font-size="13" font-weight="600">Coordinator Chat &amp; Composer</text>
+    <text x="14" y="44" fill="#94a3b8" font-size="11">/commands · @file mentions · Ctrl+L quotes</text>
+
+    <rect x="242" y="0" width="225" height="58" rx="8" fill="#0f172a" stroke="#334155"/>
+    <text x="256" y="24" fill="#f1f5f9" font-size="13" font-weight="600">SideTabs Workspace</text>
+    <text x="256" y="44" fill="#94a3b8" font-size="11">Change Review · File Reader · Subagents · Notes</text>
+
+    <rect x="484" y="0" width="225" height="58" rx="8" fill="#0f172a" stroke="#334155"/>
+    <text x="498" y="24" fill="#f1f5f9" font-size="13" font-weight="600">Approvals &amp; Context Meter</text>
+    <text x="498" y="44" fill="#94a3b8" font-size="11">In-app command gate · Token usage · Revert</text>
+
+    <rect x="726" y="0" width="225" height="58" rx="8" fill="#0f172a" stroke="#334155"/>
+    <text x="740" y="24" fill="#f1f5f9" font-size="13" font-weight="600">Workspace Quick Search</text>
+    <text x="740" y="44" fill="#94a3b8" font-size="11">Ctrl+P files · Ctrl+Shift+F full-text search</text>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <line x1="560" y1="198" x2="560" y2="232" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrowAccent)"/>
+  <rect x="405" y="204" width="310" height="22" rx="11" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+  <text x="560" y="219" text-anchor="middle" fill="#bae6fd" font-size="11" font-weight="600">Preload IPC Bridge + Stream Batcher (src/preload, src/main/ipc)</text>
+
+  <!-- Layer 2: Main Core Engine -->
+  <rect x="60" y="236" width="1000" height="270" rx="12" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+  <rect x="60" y="236" width="6" height="270" rx="3" fill="#818cf8"/>
+  <text x="86" y="264" fill="#a5b4fc" font-size="13" font-weight="700" letter-spacing="1">MAIN PROCESS · CORE ENGINE (src/main/core)</text>
+
+  <!-- Row 1 of Core Modules -->
+  <g transform="translate(86, 282)">
+    <rect x="0" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="16" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Agent Loop &amp; Pi Driver</text>
+    <text x="16" y="46" fill="#94a3b8" font-size="11.5">agent-loop.ts · pi-driver.ts · provider-usage.ts</text>
+    <text x="16" y="66" fill="#cbd5e1" font-size="11">• Streaming coordinator &amp; direct/subagent modes</text>
+    <text x="16" y="82" fill="#cbd5e1" font-size="11">• Dynamic token budget &amp; tool-call projection</text>
+
+    <rect x="322" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="338" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Subagent Manager</text>
+    <text x="338" y="46" fill="#94a3b8" font-size="11.5">subagent-manager.ts · coordinator-tools.ts · checkpoint.ts</text>
+    <text x="338" y="66" fill="#cbd5e1" font-size="11">• Background @Task-x workers &amp; checkpoints</text>
+    <text x="338" y="82" fill="#cbd5e1" font-size="11">• /steer · /pause · /resume · /kill control</text>
+
+    <rect x="644" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="660" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Context Manager &amp; Memory</text>
+    <text x="660" y="46" fill="#94a3b8" font-size="11.5">sliding-window.ts · history-memory.ts · history-tools.ts</text>
+    <text x="660" y="66" fill="#cbd5e1" font-size="11">• Sliding-window compression (/compact)</text>
+    <text x="660" y="82" fill="#cbd5e1" font-size="11">• Structured history memory &amp; recall tools</text>
+  </g>
+
+  <!-- Row 2 of Core Modules -->
+  <g transform="translate(86, 392)">
+    <rect x="0" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="16" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Tool Registry &amp; Sandbox</text>
+    <text x="16" y="46" fill="#94a3b8" font-size="11.5">tool-registry.ts · code-tools.ts · project-command.ts</text>
+    <text x="16" y="66" fill="#cbd5e1" font-size="11">• Workspace file read/write &amp; write-lock</text>
+    <text x="16" y="82" fill="#cbd5e1" font-size="11">• Command execution with approval queue</text>
+
+    <rect x="322" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="338" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Change Review &amp; Snapshots</text>
+    <text x="338" y="46" fill="#94a3b8" font-size="11.5">change-journal.ts · project-snapshot.ts · restore.ts</text>
+    <text x="338" y="66" fill="#cbd5e1" font-size="11">• File-level change journal &amp; diff review</text>
+    <text x="338" y="82" fill="#cbd5e1" font-size="11">• Safe snapshot restore &amp; revert preview</text>
+
+    <rect x="644" y="0" width="304" height="94" rx="8" fill="#0f172a" stroke="#475569"/>
+    <text x="660" y="26" fill="#e2e8f0" font-size="14" font-weight="700">Inline Thread &amp; Auth</text>
+    <text x="660" y="46" fill="#94a3b8" font-size="11.5">inline-thread-service.ts · pi-auth.ts · proxy.ts</text>
+    <text x="660" y="66" fill="#cbd5e1" font-size="11">• Inline code/reply annotations &amp; explainer</text>
+    <text x="660" y="82" fill="#cbd5e1" font-size="11">• Multi-provider auth &amp; proxy configuration</text>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <line x1="300" y1="506" x2="300" y2="544" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="820" y1="506" x2="820" y2="544" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Layer 3: Storage & External Providers -->
+  <rect x="60" y="548" width="480" height="96" rx="12" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+  <rect x="60" y="548" width="6" height="96" rx="3" fill="#10b981"/>
+  <text x="86" y="576" fill="#34d399" font-size="13" font-weight="700" letter-spacing="0.8">SQLITE STORAGE WORKER (better-sqlite3)</text>
+  <text x="86" y="598" fill="#cbd5e1" font-size="12">Dedicated worker thread: sqlite-worker.ts · usage-recorder.ts</text>
+  <text x="86" y="618" fill="#94a3b8" font-size="11.5">Sessions · Messages · Subagent Checkpoints · Token Usage · JSONL Export</text>
+
+  <rect x="580" y="548" width="480" height="96" rx="12" fill="url(#cardGrad)" stroke="#334155" stroke-width="1.5"/>
+  <rect x="580" y="548" width="6" height="96" rx="3" fill="#f59e0b"/>
+  <text x="606" y="576" fill="#fbbf24" font-size="13" font-weight="700" letter-spacing="0.8">MODEL PROVIDERS &amp; WORKSPACE</text>
+  <text x="606" y="598" fill="#cbd5e1" font-size="12">@mariozechner/pi-ai · @earendil-works/pi-coding-agent</text>
+  <text x="606" y="618" fill="#94a3b8" font-size="11.5">Local Project Workspace · Git/Files · Streaming LLM APIs</text>
+</svg>

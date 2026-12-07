@@ -60,9 +60,12 @@ export class PiAuth {
     }
   }
 
-  async chat(signal: AbortSignal): Promise<ChatSelection> {
+  async chat(signal: AbortSignal, modelId?: string): Promise<ChatSelection> {
     const { runtime, oauth, apiKey, models } = await this.inspect(signal)
-    const model = this.choose(models)
+    const model = modelId === undefined ? this.choose(models) : models.find(item => item.id === modelId)
+    if (modelId !== undefined && !model && (models.length || !apiKey || modelId !== apiKeyModel.id)) {
+      throw new Error('所选子代理模型当前不可用。')
+    }
     if (model) return { source: 'oauth', model, runtime }
     if (apiKey) return { source: 'api_key', model: apiKeyModel, apiKey }
     if (oauth) throw new Error('Pi OAuth 暂无可用的 OpenAI 模型，请重新登录 GPT 账号。')

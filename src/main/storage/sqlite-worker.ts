@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { parentPort, workerData } from 'node:worker_threads'
 import type { InlineAnnotationThread, Message, ReadonlySessionSnapshot } from '../../shared/protocol'
 import type { StorageEvent, WorkerReply, WorkerRequest } from './protocol'
+import type { StoredChangeReview } from '../core/change-review/change-journal'
 
 if (!parentPort) throw new Error('SQLite must run in its worker')
 const port = parentPort
@@ -10,12 +11,22 @@ db.pragma('journal_mode = WAL')
 db.pragma('foreign_keys = ON')
 db.exec(`
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS history_memory (session_id TEXT PRIMARY KEY REFERENCES sessions(id), body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS change_reviews (
+    session_id TEXT NOT NULL REFERENCES sessions(id), workspace TEXT NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY (session_id, workspace)
+  );
   CREATE TABLE IF NOT EXISTS messages (
     session_id TEXT NOT NULL REFERENCES sessions(id), id TEXT NOT NULL,
     revision INTEGER NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL,
     PRIMARY KEY (session_id, id)
   );
   CREATE INDEX IF NOT EXISTS message_order ON messages(session_id, revision, position);
+  CREATE TABLE IF NOT EXISTS model_usage (
+    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, turn_id TEXT NOT NULL, body TEXT NOT NULL,
+    FOREIGN KEY (session_id, turn_id) REFERENCES messages(session_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS usage_session ON model_usage(session_id);
   CREATE TABLE IF NOT EXISTS inline_threads (
     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, target_id TEXT NOT NULL, body TEXT NOT NULL,
     FOREIGN KEY (session_id, target_id) REFERENCES messages(session_id, id)
@@ -45,6 +56,35 @@ const commit = db.transaction((id: string, revision: number, messages: readonly 
 
 function execute(request: WorkerRequest) {
   switch (request.operation) {
+    case 'memoryGet': {
+      const row = db.prepare<[string], {body: string}>('SELECT body FROM history_memory WHERE session_id=?').get(request.args[0])
+      return row ? JSON.parse(row.body) : null
+    }
+    case 'memorySave':
+      db.prepare('INSERT INTO history_memory VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET body=excluded.body').run(request.args[0], JSON.stringify(request.args[1]))
+      return null
+    case 'usageSave': {
+      const [row] = request.args
+      const parent = db.prepare<[string], { session_id: string }>('SELECT session_id FROM messages WHERE id = ?').get(row.turnId)
+      if (!parent) throw new Error('找不到用量记录所属的对话。')
+      db.prepare('INSERT INTO model_usage VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING').run(row.id, parent.session_id, row.turnId, JSON.stringify(row))
+      return parent.session_id
+    }
+    case 'usageList':
+      return db.prepare<[string], { body: string }>('SELECT body FROM model_usage WHERE session_id = ? ORDER BY rowid')
+        .all(request.args[0]).map(row => JSON.parse(row.body))
+    case 'reviewList':
+      return db.prepare<[], { sessionId: string; body: string }>(
+        'SELECT session_id AS sessionId, body FROM change_reviews',
+      ).all().map(({ sessionId, body }) => ({ sessionId, review: JSON.parse(body) as StoredChangeReview }))
+    case 'reviewSave': {
+      const [sessionId, review] = request.args
+      db.prepare(`
+        INSERT INTO change_reviews VALUES (?, ?, ?)
+        ON CONFLICT(session_id, workspace) DO UPDATE SET body = excluded.body
+      `).run(sessionId, review.workspace, JSON.stringify(review))
+      return null
+    }
     case 'inlineList':
       return db.prepare<[string], { body: string }>(
         'SELECT body FROM inline_threads WHERE session_id = ? ORDER BY rowid',

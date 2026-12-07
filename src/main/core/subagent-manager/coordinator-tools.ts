@@ -9,7 +9,14 @@ export function createCoordinatorRegistry(manager: SubagentManager): ToolRegistr
   registry.register({
     name: 'spawn_subagent', description: 'Dispatch a background workspace task and return immediately.',
     parameters: toolParameters({ goal: string }),
-    async execute(args) { return JSON.stringify(manager.spawn((args as { goal: string }).goal)) },
+    async execute(args, context) {
+      const goal = (args as { goal: string }).goal
+      if (!context.chooseWorkerModel) throw new Error('无法打开子代理模型选择器。')
+      const modelId = await context.chooseWorkerModel(goal)
+      if (!modelId) return '用户取消了本次子代理任务。'
+      context.signal.throwIfAborted()
+      return JSON.stringify(manager.spawn(goal, context.journal, context.reviewTurnId, modelId))
+    },
   })
   registry.register({
     name: 'list_subagents', description: 'List background tasks and their IDs, titles and statuses.',

@@ -82,7 +82,7 @@ export function toolParameters(properties: Record<string, object>, required = Ob
 export function createWorkspaceRegistry(lock: WorkspaceWriteLock, approveCommand?: ApproveProjectCommand): ToolRegistry {
   const registry = new ToolRegistry(lock)
   registerCodeTools(registry)
-  registerProjectCommand(registry, approveCommand)
+  registerProjectCommand(registry, lock, approveCommand)
   const read = async (context: ToolExecution, path: string) =>
     readFile(await workspacePath(context.workspace, path), 'utf8')
   const list = async (context: ToolExecution, path: string) =>
@@ -164,7 +164,7 @@ export function createWorkspaceRegistry(lock: WorkspaceWriteLock, approveCommand
   registry.register({
     name: 'run_shell', description: 'Restricted workspace shell builtins: pwd, ls, cat, write, mkdir, rm. Pass path and text as separate arguments.',
     parameters: toolParameters({ command: { enum: ['pwd', 'ls', 'cat', 'write', 'mkdir', 'rm'] }, path: string, text: string }, ['command']),
-    mutatesWorkspace: true,
+    mutatesWorkspace: args => ['write', 'mkdir', 'rm'].includes((args as { command: string }).command),
     async execute(args, context) {
       const { command, path, text } = args as { command: string; path?: string; text?: string }
       switch (command) {

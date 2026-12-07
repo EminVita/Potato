@@ -3,6 +3,30 @@ import type { IpcRendererEvent } from 'electron'
 import { channels, type AgentEvent, type CommandApproval, type InlineEvent, type HarnessApi, type SubagentSnapshot } from '../shared/protocol'
 
 const api: HarnessApi = {
+  usageList: id => ipcRenderer.invoke(channels.usageList, id),
+  onUsage(listener) {
+    const receive = (_: IpcRendererEvent, ...args: Parameters<typeof listener>) => listener(...args)
+    ipcRenderer.on(channels.usageChanged, receive)
+    return () => ipcRenderer.removeListener(channels.usageChanged, receive)
+  },
+  manageUsage: () => ipcRenderer.invoke(channels.manageUsage),
+  modelPrompts: () => ipcRenderer.invoke(channels.modelPrompts),
+  chooseWorkerModel: (...args) => ipcRenderer.invoke(channels.modelRespond, ...args),
+  onModelPrompts(listener) {
+    const receive = (_: IpcRendererEvent, items: Parameters<typeof listener>[0]) => listener(items)
+    ipcRenderer.on(channels.modelChanged, receive)
+    return () => ipcRenderer.removeListener(channels.modelChanged, receive)
+  },
+  copyMessage: text => ipcRenderer.invoke(channels.copyMessage, text),
+  reviewSource: (...args) => ipcRenderer.invoke(channels.reviewSource, ...args),
+  getChangeReview: sessionId => ipcRenderer.invoke(channels.reviewGet, sessionId),
+  previewChanges: (...args) => ipcRenderer.invoke(channels.reviewPreview, ...args),
+  revertChanges: (...args) => ipcRenderer.invoke(channels.reviewRevert, ...args),
+  onChangeReview(listener) {
+    const receive = (_event: IpcRendererEvent, sessionId: string) => listener(sessionId)
+    ipcRenderer.on(channels.reviewChanged, receive)
+    return () => ipcRenderer.removeListener(channels.reviewChanged, receive)
+  },
   listCommandApprovals: () => ipcRenderer.invoke(channels.approvalsList),
   respondToCommandApproval: (id, allowed) => ipcRenderer.invoke(channels.approvalRespond, id, allowed),
   onCommandApprovals(listener) {
@@ -23,7 +47,16 @@ const api: HarnessApi = {
     ipcRenderer.on(channels.inlineStream, receive)
     return () => ipcRenderer.removeListener(channels.inlineStream, receive)
   },
+  readLinkedFile: path => ipcRenderer.invoke(channels.readLinkedFile, path),
+  openWebLink: href => ipcRenderer.invoke(channels.openWebLink, href),
+  searchWorkspace: query => ipcRenderer.invoke(channels.searchWorkspace, query),
   workspaceFiles: query => ipcRenderer.invoke(channels.workspaceFiles, query),
+  onContextBusy(listener) {
+    const receive = (_event: IpcRendererEvent, id: string, busy: boolean) => listener(id, busy)
+    ipcRenderer.on(channels.contextBusy, receive)
+    return () => ipcRenderer.removeListener(channels.contextBusy, receive)
+  },
+  contextMeter: id => ipcRenderer.invoke(channels.sessionMeter, id),
   compactSession: id => ipcRenderer.invoke(channels.sessionCompact, id),
   getWorkspace: () => ipcRenderer.invoke(channels.workspaceGet),
   selectWorkspace: () => ipcRenderer.invoke(channels.workspaceSelect),
@@ -40,7 +73,8 @@ const api: HarnessApi = {
   pauseSubagent: id => ipcRenderer.invoke(channels.subagentPause, id),
   resumeSubagent: id => ipcRenderer.invoke(channels.subagentResume, id),
   killSubagent: id => ipcRenderer.invoke(channels.subagentKill, id),
-  rollbackSubagent: id => ipcRenderer.invoke(channels.subagentRollback, id),
+  previewCheckpoint: id => ipcRenderer.invoke(channels.checkpointPreview, id),
+  rollbackSubagent: (...args) => ipcRenderer.invoke(channels.subagentRollback, ...args),
   onSubagentState(listener) {
     const receive = (_event: IpcRendererEvent, snapshot: SubagentSnapshot) => listener(snapshot)
     ipcRenderer.on(channels.subagentState, receive)

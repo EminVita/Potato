@@ -1,15 +1,16 @@
-import { lstat, mkdir, rmdir, readdir, rm } from 'node:fs/promises'
+import { WorkspaceRestore, same, type Change, type State } from '../change-review/restore'
+import { displayDiff } from '../change-review/change-journal'
+import { lstat, readdir } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { fileContents, isWorkspaceEntry, replaceFile, workspacePath } from '../tool-registry/workspace-files'
-
-function sameContent(left: Buffer | undefined, right: Buffer | undefined): boolean {
-  return left === undefined ? right === undefined : right !== undefined && left.equals(right)
-}
+import { fileContents, isWorkspaceEntry, workspacePath } from '../tool-registry/workspace-files'
 
 export class Checkpoint {
   private readonly baseline = new Map<string, Buffer>()
-  private readonly writes = new Map<string, { path: string; content: Buffer | undefined }>()
-  private readonly directories = new Map<string, { path: string; exists: boolean }>()
+  private readonly edits = new Map<string, Change>()
+  private version = 0
+  get revision() { return this.version }
+  private commandEdited = false
+  get needsReview() { return this.commandEdited }
   private constructor(private readonly root: string, private readonly onChange: () => void) {}
 
   static async capture(workspace: string, signal: AbortSignal, onChange: () => void): Promise<Checkpoint> {
@@ -46,69 +47,64 @@ export class Checkpoint {
   }
 
   modifiedFiles(): string[] {
-    return [...this.writes.values()].map(({ path }) => relative(this.root, path))
+    return [...this.edits.values()].map(change => change.path)
   }
 
   async checkWrite(path: string): Promise<void> {
     const key = this.key(path)
-    const write = this.writes.get(key)
-    const expected = write ? write.content : this.baseline.get(key)
-    if (!sameContent(await fileContents(path), expected)) {
+    const edit = this.edits.get(key)
+    if (!same(await fileContents(path), edit ? edit.after : this.baseline.get(key))) {
       throw new Error('工作区文件有其他改动：' + relative(this.root, path))
     }
   }
 
-  recordWrite(path: string, content: Buffer | undefined): void {
+  private record(path: string, before: State, after: State) {
+    this.version++
     const key = this.key(path)
-    if (sameContent(content, this.baseline.get(key))) this.writes.delete(key)
-    else this.writes.set(key, { path, content })
+    const previous = this.edits.get(key)
+    const original = previous && same(previous.after, before) ? previous.before : before
+    if (same(original, after)) this.edits.delete(key)
+    else this.edits.set(key, { path: relative(this.root, path), before: original, after })
+  }
+
+  recordWrite(path: string, content: Buffer | undefined) {
+    const key = this.key(path)
+    const previous = this.edits.get(key)
+    this.record(path, previous ? previous.after : this.baseline.get(key), content)
     this.onChange()
   }
 
-  recordDirectory(path: string, exists: boolean): void {
-    const key = this.key(path)
-    const change = this.directories.get(key)
-    if (change && change.exists !== exists) this.directories.delete(key)
-    else this.directories.set(key, { path, exists })
+  recordDirectory(path: string, exists: boolean) {
+    this.record(path, exists ? undefined : 'directory', exists ? 'directory' : undefined)
+    this.onChange()
   }
 
-  discardUnmodified(): void {
-    for (const key of this.baseline.keys()) {
-      if (!this.writes.has(key)) this.baseline.delete(key)
-    }
-  }
-
-  async restore(): Promise<void> {
-    if (await workspacePath(this.root, '.', true) !== this.root) throw new Error('Workspace root changed')
-    for (const { path } of this.writes.values()) {
-      await workspacePath(this.root, relative(this.root, path))
-      await this.checkWrite(path)
-    }
-    const directories = [...this.directories.entries()]
-      .sort(([, left], [, right]) => left.path.length - right.path.length)
-    for (const [key, { path, exists }] of directories) {
-      if (exists) continue
-      await mkdir(await workspacePath(this.root, relative(this.root, path)))
-      this.directories.delete(key)
-    }
-    for (const [key, { path }] of this.writes) {
-      const original = this.baseline.get(key)
-      if (original === undefined) {
-        await this.checkWrite(path)
-        await rm(path)
-      } else {
-        await replaceFile(path, original, () => {}, async () => {
-          await workspacePath(this.root, relative(this.root, path))
-          await this.checkWrite(path)
-        })
+  recordCommand(changes: Change[]) {
+    for (const c of changes) {
+      const path = join(this.root, c.path)
+      this.record(path, c.before, c.after)
+      if (!this.edits.has(this.key(path))) {
+        if (Buffer.isBuffer(c.after)) this.baseline.set(this.key(path), c.after)
+        else this.baseline.delete(this.key(path))
       }
-      this.writes.delete(key)
-      this.onChange()
     }
-    for (const [key, { path, exists }] of directories.reverse()) {
-      if (!exists) continue
-      await rmdir(await workspacePath(this.root, relative(this.root, path)))
-      this.directories.delete(key)
-    }
+    if (changes.length) { this.commandEdited = true; this.onChange() }
+  }
+
+  discardUnmodified() {
+    this.baseline.clear()
+  }
+
+  preview() {
+    return [...this.edits.values()].map(c => ({ path: c.path, diff: displayDiff({ path: c.path, before: c.after, after: c.before }) }))
+  }
+
+  async restore() {
+    const changes = [...this.edits.values()]
+    await new WorkspaceRestore(this.root).restore(changes)
+    this.version++
+    this.edits.clear()
+    this.onChange()
+    return changes.map(c => ({ ...c, path: c.path.replaceAll('\\', '/'), before: c.after, after: c.before }))
   }
 }

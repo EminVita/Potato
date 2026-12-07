@@ -6,7 +6,7 @@ export const slashCommands = [
   { name: 'pause', args: '@Task-x', description: '暂停任务' },
   { name: 'resume', args: '@Task-x', description: '恢复任务' },
   { name: 'kill', args: '@Task-x', description: '终止任务' },
-  { name: 'compact', description: '查看上下文裁剪结果和 Token 预算' },
+  { name: 'compact', description: '压缩当前会话的历史并查看占用' },
   { name: 'workspace', description: '选择工作区目录' },
   { name: 'new', description: '新建会话' },
   { name: 'help', description: '查看命令用法' },
