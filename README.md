@@ -1,7 +1,7 @@
 # Agent Harness
 
 <p align="center">
-  <img src="docs/images/hero-banner.jpg" alt="Agent Harness Workbench" width="100%" />
+  <img src="docs/images/app-screenshot.png" alt="Agent Harness Workbench Screenshot" width="100%" />
 </p>
 
 **Agent Harness** 是一个面向 Windows 桌面端的 AI 编程与多智能体协作工作台（Desktop Agent Harness），基于 **Electron + React 19 + TypeScript + SQLite** 构建，集成主协调器对话、后台并行子代理（Subagents）、上下文滑动窗口压缩、文件变更审查与快照回滚、命令审批门控以及行内线程批注等完整工程化能力。
